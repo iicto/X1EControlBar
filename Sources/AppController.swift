@@ -44,6 +44,8 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
 
     private var statusItem: NSStatusItem!
     private var statusAppearanceObservation: NSKeyValueObservation?
+    private var lastObservedIsDarkBar: Bool?
+    private var isUpdatingStatusBar: Bool = false
     private var popover: NSPopover!
     private var detachedPanel: NSPanel?
     private var isAlwaysOnTop: Bool = true
@@ -166,15 +168,24 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
         cancelEcBoostOverlay(restoreHardware: true)
     }
 
+    private static func isDarkAppearance(_ appearance: NSAppearance) -> Bool {
+        let best = appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight])
+        return best == .darkAqua || best == .vibrantDark
+    }
+
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            statusAppearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
-                DispatchQueue.main.async {
-                    self?.lastStatusRenderKey = nil
+            lastObservedIsDarkBar = Self.isDarkAppearance(button.effectiveAppearance)
+            statusAppearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] observedButton, _ in
+                guard let self, !self.isUpdatingStatusBar else { return }
+                let newIsDark = Self.isDarkAppearance(observedButton.effectiveAppearance)
+                guard newIsDark != self.lastObservedIsDarkBar else { return }
+                self.lastObservedIsDarkBar = newIsDark
+                DispatchQueue.main.async { [weak self] in
                     self?.updateStatusBarAppearance()
                 }
             }
@@ -982,8 +993,8 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
         }
 
         let showNet = showNetSpeedInMenuBar
-        let bestAppearance = button.effectiveAppearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight])
-        let isDarkBar = (bestAppearance == .darkAqua || bestAppearance == .vibrantDark)
+        let isDarkBar = Self.isDarkAppearance(button.effectiveAppearance)
+        lastObservedIsDarkBar = isDarkBar
         let txText = network.compactTxText
         let rxText = network.compactRxText
         let txActive = network.txBytesPerSec >= NetworkSpeedFormatter.menuBarIdleThresholdBps
@@ -1000,12 +1011,19 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
             rxActive: showNet ? rxActive : false
         )
 
+        isUpdatingStatusBar = true
+        defer { isUpdatingStatusBar = false }
+
         // 静止桌面防 GPU 唤醒优化：文本与双行网速（含均 0K 静默态）完全未变化时直接跳过菜单栏重绘
         if renderKey != lastStatusRenderKey {
             lastStatusRenderKey = renderKey
             if showNet {
-                button.attributedTitle = NSAttributedString(string: "")
-                button.imagePosition = .imageOnly
+                if !button.attributedTitle.string.isEmpty {
+                    button.attributedTitle = NSAttributedString(string: "")
+                }
+                if button.imagePosition != .imageOnly {
+                    button.imagePosition = .imageOnly
+                }
                 button.image = renderCompositeStatusImage(
                     symbolName: symbolName,
                     titleText: titleText,
@@ -1019,7 +1037,9 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
                 if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "X1E 电源与散热状态") {
                     image.isTemplate = true
                     button.image = image
-                    button.imagePosition = .imageLeading
+                    if button.imagePosition != .imageLeading {
+                        button.imagePosition = .imageLeading
+                    }
                 }
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -1034,7 +1054,10 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
         let sysTip = cpuPower.batterySystemWatts.map { String(format: " | 整机 %.1fW", $0) } ?? ""
         let netIfaceLabel = network.isConnected ? (network.activeInterface.isEmpty ? "物理网卡" : network.activeInterface) : "无连接"
         let netTip = " | 网络(\(netIfaceLabel)) ↓\(NetworkSpeedFormatter.detailedRate(network.rxBytesPerSec)) ↑\(NetworkSpeedFormatter.detailedRate(network.txBytesPerSec)) (累计 ↓\(NetworkSpeedFormatter.totalBytes(network.totalRxBytes)) ↑\(NetworkSpeedFormatter.totalBytes(network.totalTxBytes)))"
-        button.toolTip = "策略: \(strategy.shortTitle) | 电量 \(battery.percent)% | CPU \(cpuPowerText) (\(cpuPower.source.shortBadge))\(sysTip) | \(battery.stateLabel) \(currentSigned) | 限充 \(battery.limitStopSoc)% | SoC \(tempText)\(ecBoardTip) | 风扇 \(fanText) RPM\(autoBadge)\(netTip)\n左键打开/收起独立悬浮窗 · 右键快捷菜单"
+        let newToolTip = "策略: \(strategy.shortTitle) | 电量 \(battery.percent)% | CPU \(cpuPowerText) (\(cpuPower.source.shortBadge))\(sysTip) | \(battery.stateLabel) \(currentSigned) | 限充 \(battery.limitStopSoc)% | SoC \(tempText)\(ecBoardTip) | 风扇 \(fanText) RPM\(autoBadge)\(netTip)\n左键打开/收起独立悬浮窗 · 右键快捷菜单"
+        if button.toolTip != newToolTip {
+            button.toolTip = newToolTip
+        }
     }
 
     /// 渲染样式 A 组合菜单栏图像（电池符号 + 单行遥测 + 彩色双行上下堆叠网速：上粉紫 #EB88FF / 下蔚蓝 #3EAAFF）
