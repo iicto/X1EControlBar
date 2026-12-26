@@ -1513,7 +1513,7 @@ final class AppController: NSObject, NSPopoverDelegate, NSWindowDelegate, NSMenu
 
     func handleSelectAudioPreset(_ preset: AudioDspPreset) {
         var next = preset.defaultConfig
-        // 严格保留已实听标定的物理通道映射 [1,0,3,2] 与麦克风降噪设置，并自动退出单通道定位
+        // 严格保留当前已标定的物理通道映射（新内核默认 [0,1,2,3]）与麦克风降噪设置，并自动退出单通道定位
         next.channelMap = audio.config.channelMap
         next.soloChannel = -1
         next.preserveMicSettings(from: audio.config)

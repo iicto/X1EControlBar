@@ -272,7 +272,7 @@ enum AudioGeqBands {
 struct AudioStudioConfig: Equatable, Codable {
     var preset: String = AudioDspPreset.macbook.rawValue
     var bypass: Bool = false
-    var channelMap: [Int] = [1, 0, 3, 2]
+    var channelMap: [Int] = [0, 1, 2, 3]
     var soloChannel: Int = -1
     var stereoWidth: Double = 1.24
     var bassHarmMix: Double = 0.36

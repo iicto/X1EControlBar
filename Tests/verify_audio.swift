@@ -19,7 +19,7 @@ enum VerifyAudio {
 
         // 2. 验证 Yoga 实听校准底座（压柔高音、厚实低音、正确物理映射）
         let cinema = AudioDspPreset.cinema.defaultConfig
-        expect(cinema.channelMap == [1, 0, 3, 2], "默认物理映射必须为 [1,0,3,2]")
+        expect(cinema.channelMap == [0, 1, 2, 3], "默认物理映射必须为 [0,1,2,3]")
         expect(cinema.tweeterGainDb <= -3.0, "cinema 高音增益必须压柔 (<= -3.0 dB)")
         expect(cinema.wooferGainDb >= 4.0, "cinema 低音增益必须饱满 (>= +4.0 dB)")
         expect(cinema.crossoverHz >= 1850.0, "cinema 分频点应上移以减少高音尖锐")
